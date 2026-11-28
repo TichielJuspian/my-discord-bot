@@ -1,0 +1,332 @@
+diff --git a/raid-pilot-image-battle.cjs b/raid-pilot-image-battle.cjs
+index bf96f24..f2b4f91 100644
+--- a/raid-pilot-image-battle.cjs
++++ b/raid-pilot-image-battle.cjs
+@@ -41,21 +41,57 @@ async function dismissClosed(i){
+   return true;
+ }
+ 
+-function createImageBattle({registry, engine, builds, items, v2, renderer, cache, slotProgression, regularFight, privateNotices, verifyTestLobby, clock = Date.now, randomSeed = () => randomInt(1, 0x7fffffff)}) {
++function createImageBattle({registry, engine, builds, items, v2, renderer, cache, slotProgression, regularFight, privateNotices, verifyTestLobby, clock = Date.now, setIdleTimer=setTimeout, clearIdleTimer=clearTimeout, randomSeed = () => randomInt(1, 0x7fffffff)}) {
+   let active = null;
+   let busy = false;
+-
+-
++  const idleMs=5*60*1000;
++  let idleTimer=null;
+   const current = session => active === session && clock() < session.expiresAt;
+   function release(session) {
+     renderer.release(session.id);
+-    if (active === session) active = null;
++    if (active === session) {clearIdleTimer(idleTimer);idleTimer=null;active=null;}
++  }
++  const expiredCopy='This battle panel expired. Use /raid in the lobby channel.';
++  async function expirePanel(session,reply){
++    if(active!==session)return;
++    if(session.lobby){
++      if(clock()>=session.lobby.settleAt)return; // Normal settlement owns this panel.
++      try{
++        const result=await regularFight.expire(session);
++        if(result.status==='closed')return;
++        if(result.status==='not_due'){session.expiresAt=Math.min(session.lobby.settleAt,result.deadline);scheduleExpiry(session);return;}
++      }catch(error){
++        console.warn('[RAID IDLE SAVE]',error?.code||error?.name||'Error');
++        idleTimer=setIdleTimer(()=>scheduleExpiry(session),1000);idleTimer?.unref?.();return;
++      }
++    }
++    if(active!==session)return;
++    release(session);
++    // The message becomes the private expiry notice with no art or attack controls.
++    await reply.editReply(panel(expiredCopy)).catch(error=>{
++      if(!knownGone(error))console.warn('[RAID IDLE PANEL]',error?.code||error?.name||'Error');
++    });
++  }
++  function scheduleExpiry(session,i){
++    if(active!==session)return;
++    if(i)session.idleReply=i;
++    clearIdleTimer(idleTimer);idleTimer=null;
++    if(session.state.status!=='active'||!session.idleReply)return;
++    idleTimer=setIdleTimer(()=>{
++      if(active!==session)return;
++      if(busy){idleTimer=setIdleTimer(()=>scheduleExpiry(session),250);idleTimer?.unref?.();return;}
++      if(clock()<session.expiresAt){scheduleExpiry(session);return;}
++      busy=true;
++      void expirePanel(session,session.idleReply).finally(()=>{busy=false;});
++    },Math.max(1,session.expiresAt-clock()));
++    idleTimer?.unref?.();
+   }
+   async function display(i, session, fresh = false, inputStart) {
+     if (!current(session)) return;
+     if (v2.is(session)) {
+       if (fresh && session.displayMessageId) await v2.reopen(i, session, {valid: () => current(session)});
+       else await v2.publish(i, session, {valid: () => current(session), inputStart});
++      scheduleExpiry(session,i);
+       return;
+     }
+     const before = fresh ? null : i.message;
+@@ -69,6 +105,7 @@ function createImageBattle({registry, engine, builds, items, v2, renderer, cache
+     if (!message?.id) throw new Error('Test battle display was not confirmed');
+     cache.remember(session, message, prepared.signatures);
+     session.displayMessageId = message.id;
++    scheduleExpiry(session,i);
+   }
+ 
+   async function start(i, entry) {
+@@ -90,7 +127,7 @@ function createImageBattle({registry, engine, builds, items, v2, renderer, cache
+         const seed = randomSeed();
+         const enhancements=slotProgression.levels(entry.enhancements);
+         const config={...builds.config(entry.job,entry.level,0,entry.boss),noEquipment:true,enhancements};
+-        const next = {spec, id:randomBytes(6).toString('hex'), expiresAt:+entry.expiresAt,
++        const next = {spec, id:randomBytes(6).toString('hex'), expiresAt:Math.min(+entry.expiresAt,clock()+idleMs),
+           playerName:i.member?.displayName || i.user?.username || 'Test challenger',
+           state:engine.create(config,seed)};
+         if (v2.eligible(next.state)&&!v2.initializeIsolated(next,{seed,equip:()=>next.state}))throw Error('Could not initialize isolated raid');
+@@ -145,8 +182,10 @@ function createImageBattle({registry, engine, builds, items, v2, renderer, cache
+     const match = /^raidtest:([a-f0-9]{12}):(\d+):([a-z0-9_]+)$/.exec(i.customId || '');
+     if (!match || !i.isButton?.()) return false;
+     if (!allowed || !active || !current(active) || active.id !== match[1] || active.displayMessageId !== i.message?.id) {
+-      if (active && !current(active)) release(active);
+-      await i.reply(privately('This battle panel expired. Use /raid in the lobby channel.'));
++      if(allowed&&active&&!current(active)&&active.id===match[1]&&active.displayMessageId===i.message?.id&&active.state.status==='active'&&!busy){
++        busy=true;try{await i.deferUpdate();await expirePanel(active,i);}finally{busy=false;}return true;
++      }
++      await i.reply(privately(expiredCopy));
+       return true;
+     }
+     if (busy) {await i.deferUpdate(); return true;}
+@@ -176,6 +215,7 @@ function createImageBattle({registry, engine, builds, items, v2, renderer, cache
+         skills_passives:'guide_passives',skills_core:'guide_core',
+         skills_growth:'guide_growth',skills_advanced:'guide_advanced'};
+       if (!session.pending && Object.hasOwn(nav, action) && session.state.status === 'active') {
++        if(session.lobby&&(await regularFight.touch(session)).status!=='touched'){await expirePanel(session,i);return true;}
+         const nextView = action==='menu'&&session.view?null:nav[action];
+         const selected = {...session, view:nextView,
+           guidePage:nextView?.startsWith('guide_') ? nextView.slice(6) : undefined};
+@@ -192,6 +232,8 @@ function createImageBattle({registry, engine, builds, items, v2, renderer, cache
+         cache.remember(session, message, prepared.signatures);
+         session.view = nextView;
+         session.displayMessageId = message.id;
++        if(!session.lobby)session.expiresAt=Math.min(+session.spec.expiresAt,clock()+idleMs);
++        scheduleExpiry(session,i);
+         return true;
+       }
+       if(session.lobby){
+@@ -246,6 +288,7 @@ function createImageBattle({registry, engine, builds, items, v2, renderer, cache
+       }
+       console.info('[RAID PRE-DISPLAY]',JSON.stringify({mode:'test',action,ackMs,lobbyCheckMs:Math.max(0,Math.round(performance.now()-inputStart)-ackMs)}));
+       session.state = v2.is(session) ? v2.step(session, action) : engine.step(session.state, action);
++      session.expiresAt=Math.min(+session.spec.expiresAt,clock()+idleMs);
+       await display(i, session, false, inputStart);
+       if (session.state.status !== 'active') {
+         renderer.release(session.id);
+diff --git a/raid-regular-fight.cjs b/raid-regular-fight.cjs
+index b3c41f8..268a16a 100644
+--- a/raid-regular-fight.cjs
++++ b/raid-regular-fight.cjs
+@@ -73,7 +73,13 @@ function createRegularFight({journal,engine,v2,applyWorldBuffs=state=>state,cloc
+   const ended=round?.stoppedAttempts?.find(x=>x.attemptId===id);
+   return {status:'closed',result:round?.result,cancelled:round?.result==='cancelled',notice:ended?.notice??(round?.result==='failure'?notices.deadline:null)};
+  }
+- return {admit,act};
++ async function touch(session){
++  const result=await journal.touch(session.lobby,{userId:session.userId,attemptId:session.id});
++  if(result.status==='touched')session.expiresAt=Math.min(session.lobby.settleAt,result.round.attempts[session.userId].committedAt+ATTEMPT_IDLE_MS);
++  return result;
++ }
++ const expire=session=>journal.expire(session.lobby,{userId:session.userId,attemptId:session.id});
++ return {admit,act,touch,expire};
+ }
+ module.exports={createRegularFight};
+ 
+diff --git a/raid-round-journal.cjs b/raid-round-journal.cjs
+index 891ed75..9021368 100644
+--- a/raid-round-journal.cjs
++++ b/raid-round-journal.cjs
+@@ -51,6 +51,18 @@ function evolve(round,event,at){
+   visible();
+   return {status:'admitted',next};
+  }
++ if(event.type==='touch'||event.type==='expire'){
++  if(!attempt||attempt.attemptId!==attemptId||!attempt.active)return {status:'stale'};
++  const elapsed=at-attempt.committedAt;
++  if(event.type==='touch'){
++   if(elapsed>=ATTEMPT_IDLE_MS)return {status:'stale'};
++   attempts[userId]={...attempt,committedAt:at};
++   return {status:'touched',next};
++  }
++  if(elapsed<ATTEMPT_IDLE_MS)return {status:'not_due',deadline:attempt.committedAt+ATTEMPT_IDLE_MS};
++  attempts[userId]={...attempt,active:false};visible();
++  return {status:'expired',next};
++ }
+  if(event.type!=='commit')throw new Error('Invalid journal event');
+  if(!attempt||attempt.attemptId!==attemptId)return {status:'stale'};
+  if(!int(event.damage)||!int(event.step)||typeof event.ended!=='boolean')throw new Error('Invalid combat result');
+@@ -99,6 +111,7 @@ function createRoundJournal({db,clock=Date.now,maxRetries=32}){
+   throw Object.assign(new Error('Raid round changed during save; retry the same action'),{code:'RAID_WRITE_CONTENTION'});
+  }
+  return {open,authorize:(lobby,entry)=>write(lobby,{...entry,type:'admit'}),
++  touch:(lobby,entry)=>write(lobby,{...entry,type:'touch'}),expire:(lobby,entry)=>write(lobby,{...entry,type:'expire'}),
+   commit:(lobby,entry,firstRead)=>write(lobby,{...entry,type:'commit'},firstRead),finalize:lobby=>write(lobby,{type:'tick'}),
+   castBuff:(lobby,transition)=>write(lobby,{type:'buff',transition}),
+   read:lobby=>rounds.findOne({_id:lobby.raidId,...scope(lobby)})};
+diff --git a/클래스/card-v23/raster-v35.cjs b/클래스/card-v23/raster-v35.cjs
+index 3c87125..53e75db 100644
+--- a/클래스/card-v23/raster-v35.cjs
++++ b/클래스/card-v23/raster-v35.cjs
+@@ -26,22 +26,23 @@ for(const [key,entry] of Object.entries(manifest.cards)){
+    !/^[a-z0-9_-]+\.rgb\.deflate$/.test(entry?.file)||!manifest.layouts[entry.layout]||
+    !/^[a-f0-9]{64}$/.test(entry.sha256))
+   throw Error('Invalid v3.5 card manifest entry');
++ if(entry.compact&&(!/^[a-z0-9_-]+\.rgb\.deflate$/.test(entry.compact.file)||!(/^[a-f0-9]{64}$/).test(entry.compact.sha256)))throw Error('Invalid compact card entry');
+ }
+ function resolve(key){
+  const entry=manifest.cards[key];
+- return entry?{key,pose:key.split(':')[1],file:entry.file,rgb:true,layout:manifest.layouts[entry.layout],revision:entry.sha256+':'+entry.layout}:null;
++ return entry?{key,pose:key.split(':')[1],file:entry.file,rgb:true,layout:manifest.layouts[entry.layout],revision:entry.sha256+':'+entry.layout,compact:entry.compact}:null;
+ }
+-function decode(file){
+- const b=z.inflateSync(fs.readFileSync(path.join(root,file)),{maxOutputLength:W*H*3});if(b.length!==W*H*3)throw Error('Invalid v3.5 RGB base length');
++function decode(file,width=W,height=H){
++ const b=z.inflateSync(fs.readFileSync(path.join(root,file)),{maxOutputLength:width*height*3});if(b.length!==width*height*3)throw Error('Invalid v3.5 RGB base length');
+  return b;
+ }
+-function blend(raw,rgba,width,height,left,top,tint){
++function blend(raw,rgba,width,height,left,top,tint,W=1055,H=346){
+  for(let yy=0;yy<height;yy++){const y=top+yy;if(y<0||y>=H)continue;for(let xx=0;xx<width;xx++){
+   const x=left+xx;if(x<0||x>=W)continue;const i=(yy*width+xx)*4,a=rgba[i+3];if(!a)continue;
+   const dst=(y*W+x)*3;for(let c=0;c<3;c++)raw[dst+c]=a===255?(tint?.[c]??rgba[i+c]):Math.round(((tint?.[c]??rgba[i+c])*a+raw[dst+c]*(255-a))/255);
+  }}
+ }
+-function hpFill(raw,{x,y,width,height,radius=5},fraction){
++function hpFill(raw,{x,y,width,height,radius=5},fraction,W=1055){
+  const length=Math.round(width*fraction),r=Math.min(radius,Math.floor(height/2));
+  for(let row=0;row<height;row++){
+   const t=row/(height-1),c=fraction>.25?[Math.round(197-143*t),Math.round(255-115*t),Math.round(138-106*t)]:[255-Math.round(75*t),82-Math.round(50*t),82-Math.round(32*t)];
+@@ -54,7 +55,7 @@ function hpFill(raw,{x,y,width,height,radius=5},fraction){
+   }
+  }
+ }
+-function encode(raw,chunk){
++function encode(raw,chunk,W=1055,H=346){
+  // Sub filters retain exact pixels and compress the new complete backgrounds
+  // without JPEG round-tripping. Old cards keep their original indexed encoder.
+  const rowBytes=W*3,rows=Buffer.allocUnsafe((rowBytes+1)*H);
+diff --git a/클래스/card-v23/renderer.cjs b/클래스/card-v23/renderer.cjs
+index ec15f04..b30ecd3 100644
+--- a/클래스/card-v23/renderer.cjs
++++ b/클래스/card-v23/renderer.cjs
+@@ -53,7 +53,7 @@ function resolve(a){
+ }
+ function base(image){
+  const {key,file,rgb}=image;if(bases.has(key)){const v=bases.get(key);bases.delete(key);bases.set(key,v);return v;}
+- const v=rgb?{rgb:v35.decode(file)}:require('./template-base.cjs').decode(file,key.split(':')[0]);
++ const v=rgb?{rgb:v35.decode(file,image.small?800:1055,image.small?262:346),small:image.small}:require('./template-base.cjs').decode(file,key.split(':')[0]);
+  const size=x=>x.rgb?.length||(W*H+33536);baseBytes+=size(v);bases.set(key,v);
+  while(bases.size>24||baseBytes>10*1024*1024){const oldest=bases.keys().next().value;baseBytes-=size(bases.get(oldest));bases.delete(oldest);}return v;
+ }
+@@ -69,7 +69,21 @@ function status(s,battle){const plans=require('../../보스/전투/흐름/status
+ }
+ function blend(raw,source,w,h,left,top,palette,lookup,tint){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,alpha=source[i+3];if(!alpha)continue;const j=(y+top)*W+x+left,k=raw[j]*3;const r=alpha===255?(tint?.[0]??source[i]):Math.round(((tint?.[0]??source[i])*alpha+palette[k]*(255-alpha))/255),g=alpha===255?(tint?.[1]??source[i+1]):Math.round(((tint?.[1]??source[i+1])*alpha+palette[k+1]*(255-alpha))/255),b=alpha===255?(tint?.[2]??source[i+2]):Math.round(((tint?.[2]??source[i+2])*alpha+palette[k+2]*(255-alpha))/255);raw[j]=lookup[((r>>3)<<10)|((g>>3)<<5)|(b>>3)];}}
+ function indexedPNG(indices,palette,alpha){const rows=Buffer.allocUnsafe((W+1)*H);for(let y=0;y<H;y++){rows[y*(W+1)]=0;indices.copy(rows,y*(W+1)+1,y*W,(y+1)*W);}const head=Buffer.alloc(13);head.writeUInt32BE(W);head.writeUInt32BE(H,4);head[8]=8;head[9]=3;return Buffer.concat([PNG_SIGNATURE,chunk('IHDR',head),chunk('PLTE',palette),...(alpha?[chunk('tRNS',alpha)]:[]),chunk('IDAT',zlib.deflateSync(rows,{level:3})),chunk('IEND',Buffer.alloc(0))]);}
++const sx=x=>Math.round(x*800/W),sy=y=>Math.round(y*262/H);
++const compactTiles=new WeakMap();
++function compactTile(source,w,h){
++ let cached=compactTiles.get(source);if(cached)return cached;
++ const ww=Math.max(1,sx(w)),hh=Math.max(1,sy(h)),rgba=Buffer.alloc(ww*hh*4);
++ for(let y=0;y<hh;y++)for(let x=0;x<ww;x++){
++  const px=Math.max(0,Math.min(w-1,(x+.5)*w/ww-.5)),py=Math.max(0,Math.min(h-1,(y+.5)*h/hh-.5)),i=Math.floor(px),j=Math.floor(py),dx=px-i,dy=py-j;
++  const coordinates=[(j*w+i)*4,(j*w+Math.min(w-1,i+1))*4,(Math.min(h-1,j+1)*w+i)*4,(Math.min(h-1,j+1)*w+Math.min(w-1,i+1))*4],weights=[(1-dx)*(1-dy),dx*(1-dy),(1-dx)*dy,dx*dy];
++  const at=(y*ww+x)*4,ap=coordinates.reduce((sum,k,n)=>sum+source[k+3]*weights[n],0);rgba[at+3]=Math.round(ap);
++  if(ap)for(let c=0;c<3;c++)rgba[at+c]=Math.round(coordinates.reduce((sum,k,n)=>sum+source[k+c]*source[k+3]*weights[n],0)/ap);
++ }
++ cached={rgba,w:ww,h:hh};compactTiles.set(source,cached);return cached;
++}
+ function blendOn(raw,b,source,w,h,x,y,tint){
++ if(b.small){const q=compactTile(source,w,h);v35.blend(raw,q.rgba,q.w,q.h,sx(x),sy(y),tint,800,262);return;}
+  if(b.rgb){v35.blend(raw,source,w,h,x,y,tint);return;}
+  blend(raw,source,w,h,x,y,b.palette,b.lookup,tint);
+  if(!b.counterPixels||(tint!==hud.BUFF&&tint!==hud.DEBUFF))return;
+@@ -118,7 +132,7 @@ function paintDynamic(raw,b,a,effects,layout,battle,workshop){const s=a.state,st
+   const values=[s.config.level,display(s.hp)+' / '+display(st.hp),num(s.energy)+' / '+num(s.maxEnergy),display(st.attack),display(st.defense),percent(Math.min(100,num(st.crit)))+'%',percent(num(st.evasion))+'%',percent(crit)+'%'];
+   const level=()=>hud.paintLevel(s.config.level,prepared.glyphs,(...args)=>blendOn(raw,b,...args),!!b.rgb);
+   v35.fields.forEach((k,i)=>{if(workshop&&k==='level'){workshopLevel(raw,b,values[i],layout.text.level);return;}if(battle&&k==='level'&&!layout.nativeBattle)return;const t=layout.text[k], y=t.y+(battle&&k==='energy'?2:0);if(battle&&layout.nativeBattle){for(const [dx,dy] of [[-2,0],[2,0],[0,-2],[0,2],[-1,-1],[-1,1],[1,-1],[1,1]])paintText(raw,b,t.x+dx,y+dy,values[i],t.size,t.width,t.align,[20,12,14]);}paintText(raw,b,t.x,y,values[i],t.size,t.width,t.align,t.color);});
+-  v35.hpFill(raw,layout.hp,hp);
++  if(b.small){const q=layout.hp;v35.hpFill(raw,{x:sx(q.x),y:sy(q.y),width:sx(q.width),height:sy(q.height),radius:sy(q.radius??5)},hp,800);}else v35.hpFill(raw,layout.hp,hp);
+   if(battle&&!layout.nativeBattle)level();
+   paintBadges(raw,b,effects,battle?(layout.nativeBattle?{...layout.badges,large:true}:hud.badgeLayout(true)):layout.badges);return;
+  }
+@@ -141,6 +155,7 @@ function idleAsset(a){return render(a,workshopIdle(a.state.config.job));}
+ function workshopProfileAsset(a){return render(a,idle(a.state.config.job),false,true);}
+ function render(a,image,battle=false,workshop=false){
+  if(!image)return null;
++ if(battle&&image.compact)image={...image,small:true,key:image.key+':compact',file:image.compact.file,revision:image.compact.sha256+':compact'};
+  const s=a.state,stats=s.stats,effects=status(s,battle);
+  const badges=effects.slice(0,7).map(e=>[e.iconKey,e.group,e.turns,e.count]);
+  const key=JSON.stringify([workshop?'workshop-profile':battle,image.revision||image.key,s.hp,s.energy,s.maxEnergy,s.config.level,s.config.ruin,
+@@ -158,8 +173,8 @@ function renderCard(a,image,key,effects,description,battle,workshop){
+  const filled=Math.max(0,Math.min(7,num(s.energy)));
+  for(let i=0;i<7;i++)blendOn(raw,b,i<filled?(battle?battleEnergyGem:gems.full):gems.empty,36,36,g.x+i*g.step,g.y);
+  const indexed=()=>{const {palette,alpha}=indexedCounterPalette(raw,b);return indexedPNG(raw,palette,alpha);};
+- const attachment=image.rgb?v35.encode(raw,chunk):indexed();
+- const result={name:'challenger-current.png',attachment,description,cardV23:true};cards.set(key,result);bytes+=result.attachment.length;while(cards.size>32||bytes>16*1024*1024){const k=cards.keys().next().value;bytes-=cards.get(k).attachment.length;cards.delete(k);}return result;
++ const attachment=image.rgb?v35.encode(raw,chunk,image.small?800:1055,image.small?262:346):indexed();
++ const result={name:'challenger-current.png',attachment,description,cardV23:true,...(image.small?{compactCard:true}:{})};cards.set(key,result);bytes+=result.attachment.length;while(cards.size>32||bytes>16*1024*1024){const k=cards.keys().next().value;bytes-=cards.get(k).attachment.length;cards.delete(k);}return result;
+ }
+ function warmAttack(state){
+  const image=resolve({state,cardFrame:{kind:"reaction",log:{action:"attack"}}});
+diff --git a/클래스/card-v23/ultimate-art.cjs b/클래스/card-v23/ultimate-art.cjs
+index 4f7d080..c6feb5e 100644
+--- a/클래스/card-v23/ultimate-art.cjs
++++ b/클래스/card-v23/ultimate-art.cjs
+@@ -3,8 +3,8 @@ const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node
+ const {renderPanel}=require('../../보스/전투/raid-panel-delta.cjs');
+ const root=path.join(__dirname,'assets');
+ const approved=Object.freeze({
+- paladin:{file:'paladin-ultimate-original.jpg',name:'Paladin',sha:'bd79fb39c56cf6106018d8f159940e74b8d91f23d87c5f3a3054f3c3ba374818'},
+- warrior:{file:'warrior-ultimate-original.jpg',name:'Blader',sha:'11620699d761678357747125f10455fc70bf886520068e2343be19f8c7079525'},
++ paladin:{file:'paladin-ultimate-original.jpg',name:'Paladin',sha:'b1c6d3db721acf3a7d7ab36676173a09e53a18a2c50bd2f391a6fe3cc73ce0f9'},
++ warrior:{file:'warrior-ultimate-original.jpg',name:'Blader',sha:'ad3c744ce54c934e5f73ee8b036ae048fad742cae97e7b3fde0f181e3fe72144'},
+  berserker:{file:'berserker-ultimate-original.jpg',name:'Berserker',sha:'bf1c3b9a95dbd0094136efadba754642f46f7a0ebfa36055b4f2db4e4b7c0119'},
+ });
+ const originals=new Map();
+diff --git a/보스/전투/엔진/enrage-stages.cjs b/보스/전투/엔진/enrage-stages.cjs
+index d44cc67..a8e9f5b 100644
+--- a/보스/전투/엔진/enrage-stages.cjs
++++ b/보스/전투/엔진/enrage-stages.cjs
+@@ -6,7 +6,7 @@ const level=s=>s.director?.enrageLevel||0;
+ // This is additive (6x, 7x, 8x...), not compound growth. Never reset for a new pattern.
+ const MAXIMUM_GROWTH=Object.freeze({turnInterval:3,entryMultiplier:6,increment:1});
+ function maximumSteps(s){if(level(s)!==3)return 0;const start=s.director?.stageStart,turn=s.turn;if(!Number.isSafeInteger(start)||!Number.isSafeInteger(turn))return 0;return Math.max(0,Math.floor((turn-start)/MAXIMUM_GROWTH.turnInterval));}
+-function scaleAttack(s,raw){return level(s)===3?raw*(MAXIMUM_GROWTH.entryMultiplier+maximumSteps(s)*MAXIMUM_GROWTH.increment)/MAXIMUM_GROWTH.entryMultiplier:raw;}
++function scaleAttack(s,raw){const start=s.director?.stageTurnStart??s.director?.stageStart;if(level(s)===2&&s.config?.boss==='nameless_succubus'&&s.reworkedSuccubus&&Number.isSafeInteger(start)&&start>0&&Number.isSafeInteger(s.turn)){const elapsed=Math.max(0,s.turn-start);return raw*(40+elapsed)/40;}return level(s)===3?raw*(MAXIMUM_GROWTH.entryMultiplier+maximumSteps(s)*MAXIMUM_GROWTH.increment)/MAXIMUM_GROWTH.entryMultiplier:raw;}
+ function baseValues(s){const l=level(s);if(s.config?.boss==='nameless_succubus'&&s.reworkedSuccubus){const ratio=[1,1.5,2][l]??2;return {...DAMAGE[Math.min(l,2)],normal:40*ratio,heavy:70*ratio};}const base=s.config?.boss==='nameless_succubus'?{normal:50,heavy:90}:{normal:50,heavy:110},ratio=[1,2,3.5,6][l];return {...DAMAGE[l],normal:base.normal*ratio,heavy:base.heavy*ratio};}
+ function values(s){const base=baseValues(s);return {...base,normal:scaleAttack(s,base.normal),heavy:scaleAttack(s,base.heavy)};}
+ function due(s){const l=level(s);if(s.config?.boss==='nameless_succubus'&&s.reworkedSuccubus)return l===0?s.totals.damage>=8000:l===1?s.totals.damage>=20000:false;if(require('./pattern-profiles.cjs').active(s)){const P=require('./pattern-profiles.cjs');P.ensure(s);return l===0?s.totals.damage>=15000:l===1?s.totals.damage>=50000:l===2&&s.turn-s.director.stageTurnStart>=30;}return l<3&&(s.turn>=[21,41,61][l]||s.totals.damage>=[4000,15000,40000][l]);}
+diff --git a/보스/전투/흐름/raid-two-piece-overlay.cjs b/보스/전투/흐름/raid-two-piece-overlay.cjs
+index b052d6c..607a358 100644
+--- a/보스/전투/흐름/raid-two-piece-overlay.cjs
++++ b/보스/전투/흐름/raid-two-piece-overlay.cjs
+@@ -381,15 +381,17 @@ function composeKey(f,markup){
+  return crypto.createHash('sha256').update(decodedAs+'\0').update(sha(f.attachment)).update(markup).digest('hex');
+ }
+ async function attach(f,markup,kind) {
+- if(!markup)return f;
++ const compact=kind==='card'&&f?.compactCard===true;
++ if(!markup&&!compact)return f;
+  const hires=kind==='boss'&&f.succubusRework===true&&false;
+- const key=composeKey(f,markup+(hires?'\0succubus-1600':'')),bucket=composed[kind];
+- const {cardV23,bossRaw,cardRaw,logRaw,referenceOnly,...safe}=f;
++ const key=composeKey(f,markup+(compact?'\0card-800':hires?'\0succubus-1600':'')),bucket=composed[kind];
++ const {cardV23,compactCard,bossRaw,cardRaw,logRaw,referenceOnly,...safe}=f;
+  const cached=reuseComposed(bucket,key);
+  if(cached)return {...safe,...cached};
+- const [width,height]=hires?[1600,800]:SHAPES[kind],logicalHeight=kind==='boss'?290:190;
+- const overlay=new Resvg(svg(width,height,580,logicalHeight,markup),{font:FONT}).render().asPng();
+- const output=await source(f).resize(width,height,{fit:kind==='boss'&&f.succubusRework===true?'cover':'fill',background:'#080611'}).composite([{input:overlay}]).webp({quality:88,alphaQuality:100,effort:1,smartSubsample:true}).toBuffer();
++ const [width,height]=compact?[800,262]:hires?[1600,800]:SHAPES[kind],logicalHeight=kind==='boss'?290:190;
++ const overlay=markup?new Resvg(svg(width,height,580,logicalHeight,markup),{font:FONT}).render().asPng():null;
++ const resized=source(f).resize(width,height,{fit:kind==='boss'&&f.succubusRework===true?'cover':'fill',background:'#080611'});
++ const output=await (overlay?resized.composite([{input:overlay}]):resized).webp({quality:88,alphaQuality:100,effort:1,smartSubsample:true}).toBuffer();
+  const prefix=kind==='boss'?'boss-art-':'challenger-current-';
+  const artifact={name:prefix+sha(output).slice(0,24)+'.webp',attachment:output};
+  keepComposed(bucket,key,artifact);
