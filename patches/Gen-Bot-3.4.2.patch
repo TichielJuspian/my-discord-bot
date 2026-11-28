@@ -1,0 +1,85 @@
+diff --git a/raid-v5-assets/보스/전투/raid-ranking-card.js b/raid-v5-assets/보스/전투/raid-ranking-card.js
+index a44b7e5..a3c9ef1 100644
+--- a/raid-v5-assets/보스/전투/raid-ranking-card.js
++++ b/raid-v5-assets/보스/전투/raid-ranking-card.js
+@@ -10,7 +10,7 @@ const nameParts=new Intl.Segmenter('und',{granularity:'grapheme'});
+ function compactName(value){
+  const chars=[...nameParts.segment(String(value??''))].map(x=>x.segment);
+  const units=x=>/^[ilI1.,'! ]$/.test(x)?.33:/^[MW@%]$/.test(x)?.96:/^[A-Z0-9]$/.test(x)?.73:/^[a-z_ -]$/.test(x)?.64:1.08;
+- let width=chars.reduce((n,x)=>n+units(x),0),size=Math.min(29,Math.floor(272/Math.max(width,1)));
++ let width=chars.reduce((n,x)=>n+units(x),0),size=Math.min(27,Math.floor(272/Math.max(width,1)));
+  if(size>=22)return {label:chars.join(''),size};
+  while(chars.length&&width+.5>272/22)width-=units(chars.pop());
+  return {label:chars.join('')+'\u2026',size:22};
+@@ -18,17 +18,17 @@ function compactName(value){
+ function render(rows,{start=0,total=0,me=null,personal=false,segment=null,bossName='Colossus',rowCount=25}={}){
+  const key=JSON.stringify([rows,start,total,me,personal,segment,bossName,rowCount]);if(cache.has(key))return cache.get(key);
+  const compact=rowCount===10&&!personal&&segment===null;
+- const delta=(25-rowCount)*36,h=compact?700:(personal?1284:1150)-delta;
+- const rankX=compact?54:76,nameX=compact?134:174, levelX=compact?380:402, classX=compact?483.5:490, roundX=compact?587.5:605, headerY=compact?130:157;
+- const top=compact?147:172, rowStep=compact?54:36, rowHeight=compact?51:33, baseline=compact?35:23;
++ const delta=(25-rowCount)*36,h=compact?640:(personal?1284:1150)-delta;
++ const rankX=compact?54:76,nameX=compact?134:174, levelX=compact?380:402, classX=compact?483.5:490, roundX=compact?587.5:605, headerY=compact?118:157;
++ const top=compact?135:172, rowStep=compact?49:36, rowHeight=compact?46:33, baseline=compact?32:23;
+  const w=rowCount===10?1100:800, sx=x=>Math.round(x*w/800), fs=size=>compact?size:rowCount===10?Math.round(size*1.18):size;
+  const text=(x,y,t,size=18,color='#e9edf7',anchor='start')=>`<text x="${sx(x)}" y="${y}" font-size="${fs(size)}" fill="${color}" text-anchor="${anchor}">${esc(t)}</text>`;
+  let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><clipPath id="names"><rect x="${sx(compact?nameX:100)}" y="${compact?top:170}" width="${sx(compact?204:270)}" height="910"/></clipPath><linearGradient id="bg" x2="1" y2="1"><stop stop-color="${compact?"#1d1d20":"#23324b"}"/><stop offset="1" stop-color="${compact?"#111316":"#0b1426"}"/></linearGradient><linearGradient id="gold"><stop stop-color="#9f7338"/><stop offset=".5" stop-color="#f4d694"/><stop offset="1" stop-color="#9f7338"/></linearGradient>${compact?`<filter id="topRankGlow" x="-100%" width="300%" y="-25%" height="150%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.1"/></filter>`:""}</defs><rect width="${w}" height="${h}" rx="20" fill="${compact?"#0b0d10":"#0c1423"}"/><rect x="10" y="10" width="${w-20}" height="${h-20}" rx="16" fill="url(#bg)" stroke="${compact?"#685640":"#b59153"}" stroke-width="2"/>`+(!compact?`<path d="M28 62V28H96M${w-96} 28H${w-28}V62M28 ${h-62}V${h-28}H96M${w-96} ${h-28}H${w-28}V${h-62}" fill="none" stroke="#e5c37f" stroke-width="3"/>`:"")+`<g font-family="Raid Font" font-weight="bold">`;
+  if(!compact)s+=text(400,49,'GOSU / CO-OP RAID',13,'#c8ad7b','middle');
+- if(compact)s+='<g transform="translate(198 34)" aria-label="Trophy"><path d="M10 8H3v4c0 6 3.8 10 10 10m19-14h7v4c0 6-3.8 10-10 10" fill="none" stroke="#ead2a5" stroke-width="2.8" stroke-linejoin="round"/><path d="M10 4h22v10c0 7-3.4 12-9.4 13.6V33h5l3.2 4H11.2l3.2-4h5v-5.4C13.4 26 10 21 10 14z" fill="#ead2a5"/><path d="m21 9 1.5 3.5 3.8.3-2.9 2.5.9 3.8-3.3-2-3.3 2 .9-3.8-2.9-2.5 3.8-.3z" fill="#24201b"/></g>';
+- s+=text(compact?420.5:400,compact?74:85,'HALL OF CHALLENGERS',compact?56:28,compact?'#ead2a5':'#ffe4aa','middle');
++ if(compact)s+='<g transform="translate(198 25)" aria-label="Trophy"><path d="M10 8H3v4c0 6 3.8 10 10 10m19-14h7v4c0 6-3.8 10-10 10" fill="none" stroke="#ead2a5" stroke-width="2.8" stroke-linejoin="round"/><path d="M10 4h22v10c0 7-3.4 12-9.4 13.6V33h5l3.2 4H11.2l3.2-4h5v-5.4C13.4 26 10 21 10 14z" fill="#ead2a5"/><path d="m21 9 1.5 3.5 3.8.3-2.9 2.5.9 3.8-3.3-2-3.3 2 .9-3.8-2.9-2.5 3.8-.3z" fill="#24201b"/></g>';
++ s+=text(compact?420.5:400,compact?65:85,'HALL OF CHALLENGERS',compact?56:28,compact?'#ead2a5':'#ffe4aa','middle');
+  if(!compact)s+=text(400,114,'DAMAGE RANKING',13,'#9dabc2','middle');
+- if(compact)s+='<rect x="29" y="103" width="1042" height="39" rx="5" fill="#202123" stroke="#8d7351" stroke-width="2.5"/><path d="M120 103V142 M475 103V142 M569 103V142 M761 103V142 M855 103V142" fill="none" stroke="#8d7351" stroke-width="2.5"/>';
++ if(compact)s+='<rect x="29" y="91" width="1042" height="39" rx="5" fill="#202123" stroke="#8d7351" stroke-width="2.5"/><path d="M120 91V130 M475 91V130 M569 91V130 M761 91V130 M855 91V130" fill="none" stroke="#8d7351" stroke-width="2.5"/>';
+  else s+=`<path d="M38 132H${w-38}" stroke="url(#gold)"/>`;
+  s+=text(compact?rankX:38,headerY,'RANK',compact?20:12,compact?'#ffffff':'#b0bed0',compact?'middle':'start')+text(compact?216.5:106,headerY,compact?'CHALLENGER':'BOOST / CHALLENGER',compact?20:12,compact?'#ffffff':'#b0bed0',compact?'middle':'start')+text(levelX,headerY,'LEVEL',compact?20:12,compact?'#ffffff':'#b0bed0','middle')+text(classX,headerY,'CLASS',compact?20:12,compact?'#ffffff':'#b0bed0','middle')+text(roundX,headerY,compact?'ROUND':'FINAL ROUND',compact?20:12,compact?'#ffffff':'#b0bed0','middle')+text(compact?700.5:762,headerY,'DAMAGE',compact?20:12,compact?'#ffffff':'#b0bed0',compact?'middle':'end');
+  for(let i=0;i<rowCount;i++){
+@@ -36,17 +36,17 @@ function render(rows,{start=0,total=0,me=null,personal=false,segment=null,bossNa
+   const bars={1:['#332b20','#f5cc6b'],2:['#282b2f','#bdd8f5'],3:['#2d2522','#cf855c']},accent=compact&&r?bars[place]:null;
+   s+=`<rect x="29" y="${y}" width="${w-58}" height="${rowHeight}" rx="5" fill="${compact?(accent?.[0]||(i%2?'#191b1f':'#202226')):((rowCount===25?i<3:place<=3)?'#314057':i%2?'#18243a':'#1e2b42')}"/>`;
+   if(accent){
+-   if(place===1)s+=`<rect x="28" y="${y+9}" width="8" height="33" rx="3" fill="${accent[1]}" opacity=".29" filter="url(#topRankGlow)"/>`;
+-   s+=`<rect x="30" y="${y+9}" width="4" height="33" rx="2" fill="${accent[1]}"/>`;
++   if(place===1)s+=`<rect x="28" y="${y+8}" width="8" height="30" rx="3" fill="${accent[1]}" opacity=".29" filter="url(#topRankGlow)"/>`;
++   s+=`<rect x="30" y="${y+8}" width="4" height="30" rx="2" fill="${accent[1]}"/>`;
+   }
+-  s+=text(rankX,y+baseline,String(place).padStart(2,'0'),compact?29:18,c,'middle');
++  s+=text(rankX,y+baseline,String(place).padStart(2,'0'),compact?27:18,c,'middle');
+   if(r){
+    const player=compact?compactName(r.name):{label:require('./raid-name-fonts.js').clip(r.name,16),size:16};
+-   if((segment===null||Math.floor(i/5)===segment)&&r.boostKnown&&r.booster&&r.boosterCount>0)s+=boostIcon(sx(compact?82:112),y+(compact?25:16))+text(compact?93:126,y+(compact?31:21),'x'+r.boosterCount,compact?16:11,'#d9a7ff').replace('<text ', String(r.boosterCount).length>5?'<text textLength="42" lengthAdjust="spacingAndGlyphs" ':'<text ');
+-   s+=(segment===null||Math.floor(i/5)===segment?'<g clip-path="url(#names)">'+text(nameX,y+baseline,player.label,player.size,compact?'#f0eeeb':r.booster?'#d9a7ff':'#e9edf7')+'</g>':'')+text(levelX,y+baseline,r.level,compact?24:16,compact?'#a4a19b':'#aebed2','middle')+text(classX,y+baseline,require('../../클래스/raid-class-name.js').name(r.job||'Unknown'),compact?23:16,compact?'#a4a19b':'#aebed2','middle')+text(roundX,y+baseline,(r.finalRound??Math.max(0,(r.turn||1)-1))+(r.finalStrike?' / LAST':r.cleared?' / CLEAR':''),compact?(r.finalStrike||r.cleared?18:24):(r.finalStrike||r.cleared?12:16),r.finalStrike?'#ffdb80':r.cleared?'#84ddd3':compact?'#a4a19b':'#aebed2','middle')+text(756,y+baseline,num(r.damage),compact?33:19,compact?(place<=3?'#ead2a5':'#f0eeeb'):((rowCount===25?i<3:place<=3)?'#ffe4aa':'#e9edf7'),'end');}
+-  else s+=text(compact?nameX:106,y+(compact?baseline:22),'Awaiting challenger',compact?22:14,'#536781')+text(756,y+(compact?baseline:22),'—',compact?24:17,'#536781','end');
++   if((segment===null||Math.floor(i/5)===segment)&&r.boostKnown&&r.booster&&r.boosterCount>0)s+=boostIcon(sx(compact?82:112),y+(compact?23:16))+text(compact?93:126,y+(compact?29:21),'x'+r.boosterCount,compact?15:11,'#d9a7ff').replace('<text ', String(r.boosterCount).length>5?'<text textLength="42" lengthAdjust="spacingAndGlyphs" ':'<text ');
++   s+=(segment===null||Math.floor(i/5)===segment?'<g clip-path="url(#names)">'+text(nameX,y+baseline,player.label,player.size,compact?'#f0eeeb':r.booster?'#d9a7ff':'#e9edf7')+'</g>':'')+text(levelX,y+baseline,r.level,compact?22:16,compact?'#a4a19b':'#aebed2','middle')+text(classX,y+baseline,require('../../클래스/raid-class-name.js').name(r.job||'Unknown'),compact?22:16,compact?'#a4a19b':'#aebed2','middle')+text(roundX,y+baseline,(r.finalRound??Math.max(0,(r.turn||1)-1))+(r.finalStrike?' / LAST':r.cleared?' / CLEAR':''),compact?(r.finalStrike||r.cleared?17:22):(r.finalStrike||r.cleared?12:16),r.finalStrike?'#ffdb80':r.cleared?'#84ddd3':compact?'#a4a19b':'#aebed2','middle')+text(756,y+baseline,num(r.damage),compact?31:19,compact?(place<=3?'#ead2a5':'#f0eeeb'):((rowCount===25?i<3:place<=3)?'#ffe4aa':'#e9edf7'),'end');}
++  else s+=text(compact?nameX:106,y+(compact?baseline:22),'Awaiting challenger',compact?21:14,'#536781')+text(756,y+(compact?baseline:22),'—',compact?24:17,'#536781','end');
+  }
+- if(compact)s+='<path d="M475 147V684 M569 147V684 M761 147V684 M855 147V684" fill="none" stroke="#d3c3ac" stroke-opacity=".16" stroke-width="1"/>';
++ if(compact)s+='<path d="M475 135V622 M569 135V622 M761 135V622 M855 135V622" fill="none" stroke="#d3c3ac" stroke-opacity=".16" stroke-width="1"/>';
+  if(!compact){
+  s+=text(38,1101-delta,`${num(total)} ${rowCount===10?'FOUGHT':'PARTICIPANTS'}`,13,'#d2b67f')+text(762,1101-delta,`RANK ${start+1}–${start+rowCount}`,13,'#d2b67f','end');
+  const unverified=new Set([...rows,...(me?[me]:[])].filter(r=>!r.boostKnown).map(r=>r.id??r.name)).size;
+diff --git a/raid-v5-assets/보스/전투/raid-recent-card.js b/raid-v5-assets/보스/전투/raid-recent-card.js
+index 2e7a5a0..087fbbf 100644
+--- a/raid-v5-assets/보스/전투/raid-recent-card.js
++++ b/raid-v5-assets/보스/전투/raid-recent-card.js
+@@ -12,7 +12,7 @@ const { escapeSvgTextOrEmpty: esc } = require('../../svg-escape.cjs');
+ const t=(x,y,v,size=24,color='#e8effb',anchor='start')=>`<text x="${x}" y="${y}" font-family="Noto Sans" font-weight="700" font-size="${size}" fill="${color}" text-anchor="${anchor}">${esc(v)}</text>`;
+ function age(time,now){if(!time)return '';const minutes=Math.max(0,Math.floor((now-time)/60000));return minutes<1?'just now':minutes<60?minutes+'m ago':minutes<1440?Math.floor(minutes/60)+'h ago':Math.floor(minutes/1440)+'d ago';}
+ function svg(rows,now=Date.now(),page=0){
+- let v='<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="640"><defs><linearGradient id="recentBg" x2="1" y2="1"><stop stop-color="#081321"/><stop offset=".55" stop-color="#14283e"/><stop offset="1" stop-color="#080f1d"/></linearGradient><linearGradient id="recentGold" x2="0" y2="1"><stop stop-color="#fff4be"/><stop offset=".45" stop-color="#ffe397"/><stop offset="1" stop-color="#c18c39"/></linearGradient></defs><rect width="1100" height="640" rx="16" fill="url(#recentBg)"/><path d="M24 7H1076L1093 24V616L1076 633H24L7 616V24Z" fill="none" stroke="#cfa657" stroke-width="2"/>'+t(30,51,'RECENT RECORDS',36,'url(#recentGold)')+t(1068,49,'LIVE & RECENT',23,'#b6c5db','end')+'<path d="M24 72H1076" stroke="#a3a9ad"/>';
++ let v='<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="640"><defs><linearGradient id="recentBg" x2="1" y2="1"><stop stop-color="#081321"/><stop offset=".55" stop-color="#14283e"/><stop offset="1" stop-color="#080f1d"/></linearGradient><linearGradient id="recentGold" x2="0" y2="1"><stop stop-color="#fff4be"/><stop offset=".45" stop-color="#ffe397"/><stop offset="1" stop-color="#c18c39"/></linearGradient></defs><rect width="1100" height="640" rx="16" fill="url(#recentBg)"/><path d="M24 7H1076L1093 24V616L1076 633H24L7 616V24Z" fill="none" stroke="#cfa657" stroke-width="2"/>'+t(550,51,'RECENT RECORDS',36,'url(#recentGold)','middle')+'<path d="M24 72H1076" stroke="#a3a9ad"/>';
+  for(let i=0;i<4;i++){
+   const y=84+i*133,row=rows[i];
+   v+=`<path d="M24 ${y+125}H1076" stroke="#5e748b" stroke-opacity=".6"/>`;
+@@ -25,7 +25,8 @@ function svg(rows,now=Date.now(),page=0){
+   const status={active:row.retry?'RETRYING':'In Progress',defeated:'EXHAUSTED',retreated:'EXHAUSTED',retired:'EXHAUSTED',exhausted:'EXHAUSTED',ended:'EXHAUSTED',victory:'CLEAR'}[row.status]||'FINISHED';
+   const statusColor=row.status==='victory'?'#75ddbc':row.status==='active'?(row.retry?'#66e69a':'#75caff'):'#f395a1';
+   v+=t(288,y+38,fonts.clip(row.name||'Adventurer',19),32,'#f7f8fc')+t(288,y+69,'Lv.'+row.level+' · '+({paladin:'Paladin',berserker:'Berserker',warrior:'Blader'}[job]||require('../../클래스/raid-class-name.js').name(row.job||'Warrior')),22,'#bac8dc');
+-  v+=`<rect x="288" y="${y+84}" width="${row.status==='active'&&!row.retry?163:157}" height="30" rx="13" fill="${row.status==='victory'?'#19453e':row.status==='active'?(row.retry?'#19453e':'#183b59'):'#542c3c'}" stroke="${statusColor}" stroke-opacity=".6"/>`+t(366,y+105,status,row.status==='active'&&!row.retry?12:17,statusColor,'middle');
++  const statusWidth=row.status==='active'&&!row.retry?163:157;
++  v+=`<rect x="288" y="${y+84}" width="${statusWidth}" height="30" rx="13" fill="${row.status==='victory'?'#19453e':row.status==='active'?(row.retry?'#19453e':'#183b59'):'#542c3c'}" stroke="${statusColor}" stroke-opacity=".6"/>`+t(288+statusWidth/2,y+99,status,17,statusColor,'middle').replace('<text ','<text dominant-baseline="central" ');
+ 
+   const when=age(row.lastStarted||row.finished||row.joined,now);
+   v+=t(461,y+105,row.status==='active'?when:'ROUND '+(Number.isSafeInteger(row.finalRound)?Math.max(0,row.finalRound):row.finalRound==='—'?'—':Math.max(0,row.turn??0))+' · '+when,18,'#becbe0');
