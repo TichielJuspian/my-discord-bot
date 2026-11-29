@@ -1,0 +1,36 @@
+diff --git a/gen-raid-lifecycle.cjs b/gen-raid-lifecycle.cjs
+index f930c3f..b0fefbd 100644
+--- a/gen-raid-lifecycle.cjs
++++ b/gen-raid-lifecycle.cjs
+@@ -72,7 +72,7 @@ function createGenRaidLifecycle({db,flow,settlementLog,transport,readBosses,read
+   if(!round)throw Error('Regular lobby has no round journal');
+   const live=Object.values(round.attempts??{}).filter(x=>x.active&&x.committedAt>at-300000).length;
+   const visibleBuffs=(round.worldBuffs??[]).filter(x=>x.expiresAt>at).map(x=>x.id).join(',');
+-  const version=[l.raidId,round.displayRevision??round.revision,at>=l.joinUntil,live,visibleBuffs].join(':');
++  const version=[l.raidId,round.displayRevision??round.revision,at>=l.joinUntil,at>=l.fightUntil,round.payoutCompletedAt!=null,live,visibleBuffs].join(':');
+   if(rendering.get(l._id)===version)return;
+   if(await flow.refresh(l,{renderOriginal,edit:transport.editLobby}))rendering.set(l._id,version);
+  }
+diff --git a/gen-raid-original-lobby.cjs b/gen-raid-original-lobby.cjs
+index 3faefdb..761ea6e 100644
+--- a/gen-raid-original-lobby.cjs
++++ b/gen-raid-original-lobby.cjs
+@@ -42,8 +42,16 @@ function createOriginalLobbyRenderer({registry,boardFactory,statusCard,recentCar
+    ...(!isTest&&!round.result?[{type:2,style:2,label:'LIVE: '+num(live.length),custom_id:prefix+'live',disabled:true}]:[])
+   ];
+   const components=[gallery(art.uploadName,art.description),gallery(hp.name,hp.description),{type:1,components:controls}];
+-  if(complete)components.push(text('Victory! Raid participant rewards are automatic. Nonparticipants can use Reward before the 23-hour deadline.'));
+-  else if(round?.result==='failure')components.push(text('Raid deadline reached. Failure rewards are paid automatically to ranked participants.'));
++  const next=Number.isSafeInteger(lobby.nextAt)?' Next raid <t:'+Math.floor(lobby.nextAt/1000)+':R>.':'';
++  const notice=(title,body)=>({type:17,accent_color:0xaa7ce7,components:[text('**'+title+'**'),text(body)]});
++  if(complete){
++   const status=round.payoutCompletedAt!=null?'Participant rewards have been sent.':'Settling Rewards… Participant rewards are automatic.';
++   components.push(notice('Victory!',status+' Nonparticipants can use Reward before the deadline.'));
++  }else if(round?.result==='failure'||(!isTest&&Number.isSafeInteger(lobby.fightUntil)&&at>=lobby.fightUntil)){
++   components.push(notice('Settling Rewards…','Battles are closed. Ranked rewards are automatic.'+next));
++  }else if(!isTest&&closed){
++   components.push(notice('Registration Closed','New battles and world buffs are closed.'+next));
++  }
+   const page=isTest?null:displayBoard.publicPage(rankPage);
+   const rankFiles=page?[{attachment:page.image,name:'raid-rankings-page.png'}]:Array.from({length:5},(_,n)=>({attachment:displayBoard.image('',0,false,n),name:'raid-rankings-'+n+'.png'}));
+   const files=[...rankFiles];
