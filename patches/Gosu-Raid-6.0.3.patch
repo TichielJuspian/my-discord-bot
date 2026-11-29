@@ -1,0 +1,14 @@
+diff --git a/보스/전투/흐름/raid-two-piece-overlay.cjs b/보스/전투/흐름/raid-two-piece-overlay.cjs
+index 607a358..4c0fb58 100644
+--- a/보스/전투/흐름/raid-two-piece-overlay.cjs
++++ b/보스/전투/흐름/raid-two-piece-overlay.cjs
+@@ -326,7 +326,8 @@ async function cardMarkup(o) {
+   if(charm)body+='<rect x="132.5" y="104.5" width="30" height="30" rx="6" fill="#080c18" fill-opacity=".64" stroke="#AB87D1" stroke-width="1.25"/>'+img(charm,132+(31-charm.w)/2,104+(31-charm.h)/2);
+  }else{
+   if(inc.perfectParry===true){
+-   body+=stroke(11,132,'PERFECT PARRY',{size:23,fill:'#89DFFF',edge:'#081739',sw:2.6});
++   const tag=await stamp('player-perfect_parry',150);
++   body+=img(tag,11-tag.l,CARD_REACTION_TOP-tag.t);
+   }else if(amt||inc.outcome==='block'){
+    const blocked=inc.outcome==='block'&&!failure;
+    const tag=failure?await crit(132):blocked?await blockCardStamp():await stamp(Object.hasOwn(IN_RX,inc.outcome)?IN_RX[inc.outcome]:'boss-hit',103);
